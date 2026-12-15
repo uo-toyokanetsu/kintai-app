@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2563eb">
+<title>勤怠アプリ</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+    background: #f3f4f6;
+    color: #111827;
+    -webkit-text-size-adjust: 100%;
+  }
+  header {
+    background: #2563eb;
+    color: #fff;
+    padding: 12px 16px;
+    padding-top: calc(12px + env(safe-area-inset-top));
+    font-size: 18px;
+    font-weight: bold;
+  }
+  main { max-width: 640px; margin: 0 auto; padding: 16px; }
+  .card {
+    background: #fff;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 16px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.08);
+  }
+  .clock { text-align: center; }
+  .clock .date { font-size: 16px; color: #4b5563; }
+  .clock .time { font-size: 48px; font-weight: bold; font-variant-numeric: tabular-nums; margin: 4px 0 12px; }
+  .today { display: flex; justify-content: space-around; margin-bottom: 16px; font-size: 15px; }
+  .today span { display: block; font-size: 22px; font-weight: bold; font-variant-numeric: tabular-nums; }
+  .buttons { display: flex; gap: 12px; }
+  button {
+    font: inherit;
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .btn-big { flex: 1; padding: 20px 0; font-size: 22px; font-weight: bold; color: #fff; }
+  .btn-in  { background: #16a34a; }
+  .btn-out { background: #dc2626; }
+  .btn-big:active { opacity: .8; }
+  .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .toolbar input[type="month"] { flex: 1; min-width: 140px; }
+  input {
+    font: inherit;
+    font-size: 16px; /* iOSで入力時にズームされないよう16px以上 */
+    padding: 8px;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    background: #fff;
+  }
+  .btn { padding: 10px 14px; background: #2563eb; color: #fff; font-size: 15px; }
+  .btn-sub { background: #6b7280; }
+  .btn-danger { background: #dc2626; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 10px 4px; text-align: center; border-bottom: 1px solid #e5e7eb; }
+  th { background: #f9fafb; font-weight: normal; color: #4b5563; font-size: 13px; }
+  tbody tr { cursor: pointer; }
+  tbody tr:active { background: #eff6ff; }
+  .sun { color: #dc2626; }
+  .sat { color: #2563eb; }
+  .empty { text-align: center; color: #9ca3af; padding: 24px 0; }
+  .summary { text-align: right; margin-top: 10px; color: #374151; font-size: 14px; }
+  .hint { font-size: 12px; color: #6b7280; margin-top: 8px; }
+  dialog {
+    border: none;
+    border-radius: 12px;
+    padding: 20px;
+    width: min(90vw, 360px);
+  }
+  dialog::backdrop { background: rgba(0,0,0,.4); }
+  dialog h2 { margin: 0 0 12px; font-size: 18px; }
+  dialog label { display: block; margin-bottom: 12px; font-size: 14px; color: #374151; }
+  dialog input { display: block; width: 100%; margin-top: 4px; }
+  .dialog-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+  .toast {
+    position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    background: #111827; color: #fff; padding: 10px 18px; border-radius: 20px;
+    font-size: 15px; opacity: 0; transition: opacity .3s; pointer-events: none;
+  }
+  .toast.show { opacity: .9; }
+  .warning {
+    background: #fef2f2; color: #991b1b; border: 1px solid #fecaca;
+    border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; font-size: 14px;
+  }
+</style>
+</head>
+<body>
+<header>勤怠アプリ</header>
+<main>
+  <div class="warning" id="storageWarning" hidden>
+    この開き方では記録が保存されません。ブラウザ（Safari や Chrome）で開き直してください。プライベートモード（シークレットモード）では保存されません。
+  </div>
+  <section class="card clock">
+    <div class="date" id="nowDate"></div>
+    <div class="time" id="nowTime"></div>
+    <div class="today">
+      <div>本日の出勤<span id="todayIn">--:--</span></div>
+      <div>本日の退勤<span id="todayOut">--:--</span></div>
+    </div>
+    <div class="buttons">
+      <button class="btn-big btn-in" id="btnIn">出勤</button>
+      <button class="btn-big btn-out" id="btnOut">退勤</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="toolbar">
+      <input type="month" id="month" aria-label="表示する月">
+      <button class="btn btn-sub" id="btnAdd">＋追加</button>
+      <button class="btn" id="btnCsv">CSV出力</button>
+    </div>
+    <table>
+      <thead>
+        <tr><th>日付</th><th>出勤</th><th>退勤</th><th>勤務時間</th></tr>
+      </thead>
+      <tbody id="list"></tbody>
+    </table>
+    <div class="summary" id="summary"></div>
+    <div class="hint">記録は打刻のたびに自動で保存され、次に開いたときもそのまま続きから使えます。行をタップすると修正・削除できます。</div>
+  </section>
+
+  <section class="card">
+    <div class="toolbar">
+      <button class="btn" id="btnBackup">バックアップ</button>
+      <button class="btn btn-sub" id="btnRestore">読み込み</button>
+      <input type="file" id="restoreFile" hidden>
+    </div>
+    <div class="hint" id="lastBackup"></div>
+    <div class="hint">ふだんは使う必要はありません。機種変更やブラウザのデータ削除に備えて、ときどき「バックアップ」でファイルに保存しておくと、「読み込み」で記録を戻せます。</div>
+  </section>
+</main>
+
+<dialog id="editDialog">
+  <form method="dialog" id="editForm">
+    <h2 id="editTitle">記録の修正</h2>
+    <label>日付<input type="date" id="editDate" required></label>
+    <label>出勤<input type="time" id="editIn"></label>
+    <label>退勤<input type="time" id="editOut"></label>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-danger" id="btnDelete">削除</button>
+      <button type="button" class="btn btn-sub" id="btnCancel">キャンセル</button>
+      <button type="submit" class="btn">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const STORAGE_KEY = 'kintai-records-v1';
+  const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- データ ----------
+  // records: { "YYYY-MM-DD": { in: "HH:MM", out: "HH:MM" } }
+  function load() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; }
+    catch { return {}; }
+  }
+  function save() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+    } catch {
+      $('storageWarning').hidden = false;
+      alert('記録を保存できませんでした。ブラウザで開き直してください。');
+    }
+  }
+  let records = load();
+
+  // 保存できる環境かを起動時に確認する
+  try {
+    localStorage.setItem('kintai-test', '1');
+    localStorage.removeItem('kintai-test');
+  } catch {
+    $('storageWarning').hidden = false;
+  }
+  // ブラウザが空き容量不足などで記録を勝手に消さないよう依頼する（対応ブラウザのみ）
+  if (navigator.storage && navigator.storage.persist) {
+    navigator.storage.persist().catch(() => {});
+  }
+
+  // ---------- ユーティリティ ----------
+  const pad = (n) => String(n).padStart(2, '0');
+  const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const weekday = (dateStr) => new Date(dateStr + 'T00:00:00').getDay();
+
+  function workMinutes(r) {
+    if (!r || !r.in || !r.out) return null;
+    const [ih, im] = r.in.split(':').map(Number);
+    const [oh, om] = r.out.split(':').map(Number);
+    let diff = (oh * 60 + om) - (ih * 60 + im);
+    if (diff < 0) diff += 24 * 60; // 日付をまたいだ場合
+    return diff;
+  }
+  const fmtMinutes = (m) => m == null ? '' : `${Math.floor(m / 60)}:${pad(m % 60)}`;
+
+  function toast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => t.classList.remove('show'), 2000);
+  }
+
+  // ---------- 時計 ----------
+  function tick() {
+    const now = new Date();
+    $('nowDate').textContent =
+      `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日（${WEEK[now.getDay()]}）`;
+    $('nowTime').textContent = `${hm(now)}:${pad(now.getSeconds())}`;
+  }
+
+  function renderToday() {
+    const r = records[ymd(new Date())] || {};
+    $('todayIn').textContent = r.in || '--:--';
+    $('todayOut').textContent = r.out || '--:--';
+  }
+
+  // ---------- 一覧 ----------
+  function monthKeys(month) {
+    return Object.keys(records).filter((k) => k.startsWith(month)).sort();
+  }
+
+  function renderList() {
+    const month = $('month').value;
+    const keys = monthKeys(month);
+    const tbody = $('list');
+    tbody.innerHTML = '';
+
+    if (keys.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="4" class="empty">記録がありません</td></tr>';
+      $('summary').textContent = '';
+      return;
+    }
+
+    let total = 0;
+    for (const k of keys) {
+      const r = records[k];
+      const w = weekday(k);
+      const m = workMinutes(r);
+      if (m != null) total += m;
+
+      const tr = document.createElement('tr');
+      const cls = w === 0 ? 'sun' : w === 6 ? 'sat' : '';
+      tr.innerHTML = `
+        <td class="${cls}">${Number(k.slice(5, 7))}/${Number(k.slice(8))}(${WEEK[w]})</td>
+        <td>${r.in || '-'}</td>
+        <td>${r.out || '-'}</td>
+        <td>${fmtMinutes(m) || '-'}</td>`;
+      tr.addEventListener('click', () => openEdit(k));
+      tbody.appendChild(tr);
+    }
+    $('summary').textContent = `出勤日数 ${keys.length}日 ／ 合計勤務 ${fmtMinutes(total)}`;
+  }
+
+  function renderAll() { renderToday(); renderList(); }
+
+  // ---------- 打刻 ----------
+  $('btnIn').addEventListener('click', () => {
+    const now = new Date();
+    const key = ymd(now);
+    const r = records[key] || {};
+    if (r.in && !confirm(`本日は ${r.in} に出勤済みです。上書きしますか？`)) return;
+    records[key] = { ...r, in: hm(now) };
+    save(); renderAll();
+    toast(`出勤 ${hm(now)} を記録しました`);
+  });
+
+  $('btnOut').addEventListener('click', () => {
+    const now = new Date();
+    const key = ymd(now);
+    const r = records[key] || {};
+    if (!r.in && !confirm('本日の出勤記録がありません。退勤のみ記録しますか？')) return;
+    if (r.out && !confirm(`本日は ${r.out} に退勤済みです。上書きしますか？`)) return;
+    records[key] = { ...r, out: hm(now) };
+    save(); renderAll();
+    toast(`退勤 ${hm(now)} を記録しました`);
+  });
+
+  // ---------- 修正・追加 ----------
+  let editingKey = null;
+
+  function openEdit(key) {
+    editingKey = key;
+    const r = key ? records[key] : {};
+    $('editTitle').textContent = key ? '記録の修正' : '記録の追加';
+    $('editDate').value = key || ymd(new Date());
+    $('editIn').value = r.in || '';
+    $('editOut').value = r.out || '';
+    $('btnDelete').style.display = key ? '' : 'none';
+    $('editDialog').showModal();
+  }
+
+  $('btnAdd').addEventListener('click', () => openEdit(null));
+  $('btnCancel').addEventListener('click', () => $('editDialog').close());
+
+  $('btnDelete').addEventListener('click', () => {
+    if (!editingKey || !confirm(`${editingKey} の記録を削除しますか？`)) return;
+    delete records[editingKey];
+    save(); renderAll();
+    $('editDialog').close();
+    toast('削除しました');
+  });
+
+  $('editForm').addEventListener('submit', (e) => {
+    const date = $('editDate').value;
+    const tin = $('editIn').value;
+    const tout = $('editOut').value;
+    if (!date) { e.preventDefault(); return; }
+    if (!tin && !tout) {
+      e.preventDefault();
+      alert('出勤・退勤のどちらかを入力してください');
+      return;
+    }
+    if (date !== editingKey && records[date] &&
+        !confirm(`${date} には既に記録があります。上書きしますか？`)) {
+      e.preventDefault();
+      return;
+    }
+    if (editingKey && date !== editingKey) delete records[editingKey];
+    records[date] = { in: tin, out: tout };
+    save();
+    $('month').value = date.slice(0, 7);
+    renderAll();
+    toast('保存しました');
+  });
+
+  // ---------- CSV出力 ----------
+  function csvCell(v) {
+    const s = String(v ?? '');
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  $('btnCsv').addEventListener('click', () => {
+    const month = $('month').value;
+    const keys = monthKeys(month);
+    if (keys.length === 0) { alert('この月の記録がありません'); return; }
+
+    const rows = [['日付', '曜日', '出勤', '退勤', '勤務時間']];
+    let total = 0;
+    for (const k of keys) {
+      const r = records[k];
+      const m = workMinutes(r);
+      if (m != null) total += m;
+      rows.push([k.replace(/-/g, '/'), WEEK[weekday(k)], r.in || '', r.out || '', fmtMinutes(m)]);
+    }
+    rows.push([]);
+    rows.push(['出勤日数', `${keys.length}日`, '', '合計', fmtMinutes(total)]);
+
+    const csv = rows.map((row) => row.map(csvCell).join(',')).join('\r\n');
+    // 先頭にBOMを付けてExcelで文字化けしないようにする
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `勤怠_${month.replace('-', '')}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  // ---------- バックアップ・読み込み ----------
+  const BACKUP_KEY = 'kintai-last-backup-v1';
+  const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+  function downloadFile(content, filename, type) {
+    const blob = new Blob([content], { type });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function renderLastBackup() {
+    const last = localStorage.getItem(BACKUP_KEY);
+    $('lastBackup').textContent = last ? `最終バックアップ：${last}` : 'まだバックアップしていません';
+  }
+
+  $('btnBackup').addEventListener('click', () => {
+    const count = Object.keys(records).length;
+    if (count === 0) { alert('バックアップする記録がありません'); return; }
+    const now = new Date();
+    const data = { app: 'kintai', version: 1, exportedAt: now.toISOString(), records };
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
+    downloadFile(JSON.stringify(data, null, 2), `勤怠バックアップ_${stamp}.json`, 'application/json');
+    localStorage.setItem(BACKUP_KEY, `${ymd(now).replace(/-/g, '/')} ${hm(now)}（${count}日分）`);
+    renderLastBackup();
+  });
+
+  // スマホでファイルを選べなくならないよう、accept で種類を絞らず中身で判定する
+  $('btnRestore').addEventListener('click', () => $('restoreFile').click());
+
+  $('restoreFile').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    e.target.value = ''; // 同じファイルをもう一度選べるようにする
+    if (!file) return;
+
+    let imported;
+    try {
+      const data = JSON.parse(await file.text());
+      if (!data || data.app !== 'kintai' || typeof data.records !== 'object') throw new Error();
+      imported = {};
+      for (const [date, r] of Object.entries(data.records)) {
+        if (!DATE_RE.test(date) || !r) continue;
+        const tin = TIME_RE.test(r.in) ? r.in : '';
+        const tout = TIME_RE.test(r.out) ? r.out : '';
+        if (tin || tout) imported[date] = { in: tin, out: tout };
+      }
+    } catch {
+      alert('このファイルは読み込めません。勤怠アプリのバックアップファイルを選んでください。');
+      return;
+    }
+
+    const count = Object.keys(imported).length;
+    if (count === 0) { alert('バックアップファイルに記録がありません'); return; }
+    const dup = Object.keys(imported).filter((k) => records[k]).length;
+    const msg = `${count}日分の記録を読み込みます。` +
+      (dup ? `\n今の記録と同じ日付の ${dup}日分 は、バックアップの内容で上書きされます。` : '') +
+      '\nよろしいですか？';
+    if (!confirm(msg)) return;
+
+    Object.assign(records, imported);
+    save(); renderAll();
+    toast(`${count}日分を読み込みました`);
+  });
+
+  // ---------- 初期化 ----------
+  $('month').value = ymd(new Date()).slice(0, 7);
+  $('month').addEventListener('change', renderList);
+  tick();
+  setInterval(() => {
+    const before = $('nowDate').textContent;
+    tick();
+    if ($('nowDate').textContent !== before) renderToday(); // 日付が変わったら更新
+  }, 1000);
+  renderAll();
+  renderLastBackup();
+})();
+</script>
+</body>
+</html>
